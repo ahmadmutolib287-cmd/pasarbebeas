@@ -1,64 +1,75 @@
-# 🛍️ PasarBebas — E-Commerce Jual Beli Apa Aja (PHP + MySQL)
+# 🛍️ PasarBebas — E-Commerce Jual Beli Apa Aja
 
-Contoh marketplace: cari & filter barang, detail produk + chat WhatsApp penjual,
-pasang iklan, keranjang, checkout, dan daftar pesanan.
+Marketplace sederhana yang **jalan penuh di Netlify** dan otomatis ter-update dari GitHub.
+Ada dua jenis akun: **👑 Admin** dan **🙋 Pengguna**.
 
-## 📁 Isi repo
+| | Pengguna | Admin |
+|---|:-:|:-:|
+| Lihat, cari & filter barang | ✅ | ✅ |
+| Daftar / masuk akun | ✅ | ✅ |
+| Pasang & hapus iklan sendiri | ✅ | ✅ |
+| Keranjang & checkout | ✅ | ✅ |
+| Lihat pesanan sendiri | ✅ | ✅ |
+| Dashboard ringkasan penjualan | ❌ | ✅ |
+| Lihat semua pesanan & ubah status | ❌ | ✅ |
+| Hapus produk siapa saja | ❌ | ✅ |
+| Kelola pengguna (ubah role / hapus) | ❌ | ✅ |
+
+## 🔑 Akun demo (dibuat otomatis saat web pertama dibuka)
+- Admin: `admin` / `admin123`
+- Pengguna: `budi` / `budi123`
+
+## 📁 Struktur
 ```
-├── index.php                 # semua halaman & logika
-├── config.php                # koneksi database
-├── database.sql              # tabel + data contoh
-├── assets/style.css          # tampilan
-├── docs/index.html           # versi demo HTML (untuk GitHub Pages)
-├── .devcontainer/            # PHP + MySQL otomatis di GitHub Codespaces
-├── .github/workflows/
-│   └── deploy.yml            # auto-upload ke hosting setiap push
-└── .gitignore
+├── public/                    # tampilan (frontend)
+│   ├── index.html             # toko: beranda, detail, jual, keranjang, checkout, akun, login, daftar
+│   ├── admin.html             # dashboard admin
+│   ├── common.js              # fungsi bersama
+│   └── style.css
+├── netlify/functions/api.mjs  # backend API (/api/*) + login + hak akses
+├── netlify.toml               # setting Netlify
+└── package.json               # library @netlify/blobs (database)
 ```
+Data (akun, produk, pesanan) disimpan di **Netlify Blobs**, penyimpanan bawaan Netlify
+yang gratis. Tidak perlu MySQL.
 
 ---
 
-## 1️⃣ Edit & tes di GitHub Codespaces
-1. **Code → Codespaces → Create codespace on main** (tunggu ±3 menit, MySQL + data otomatis siap).
-2. Terminal: `php -S 0.0.0.0:8000` → klik **Open in Browser**.
-3. Mau dibagikan sementara? Tab **Ports** → klik kanan port 8000 → **Port Visibility → Public**.
+## 🚀 Cara online (GitHub → Netlify)
+1. **Upload ke GitHub**: extract zip lalu upload semua isinya ke repo (ganti isi lama).
+2. **Netlify**: kalau project sudah tersambung ke repo ini, Netlify otomatis deploy ulang.
+   Kalau belum: **Add new project → Import from Git → GitHub → pilih repo → Deploy**
+   (setting build biarkan default, sudah diatur di `netlify.toml`).
+3. ⚠️ **Sebelum web dibuka pertama kali**, isi Environment variables di Netlify:
+   **Project configuration → Environment variables → Add a variable**
 
-## 2️⃣ Demo tampilan di GitHub Pages (gratis, permanen)
-**Settings → Pages** → Source: *Deploy from a branch* → Branch **main**, folder **/docs** → Save.
-Buka `https://USERNAME.github.io/NAMA-REPO/`.
-> Ini versi HTML saja (tanpa database) — GitHub Pages tidak bisa menjalankan PHP.
+   | Key | Isi |
+   |---|---|
+   | `ADMIN_PASSWORD` | password admin kamu (jangan pakai admin123) |
+   | `JWT_SECRET` | teks acak panjang, mis. `pasarbebas-9f8a7s6d5f4g3h2j1k` |
+   | `ADMIN_USERNAME` | (opsional) default `admin` |
 
-## 3️⃣ Online permanen PHP + MySQL (hosting + auto-deploy)
-**a. Siapkan hosting** (contoh InfinityFree, gratis):
-1. Daftar → buat akun hosting + subdomain.
-2. **MySQL Databases** → buat database. Catat *host, nama DB, user, password*.
-3. **phpMyAdmin** → pilih database tadi → **Import** → `database.sql`.
-4. Catat data **FTP** (host, username, password) di halaman akun.
+   Lalu **Deploys → Trigger deploy → Deploy project**.
+4. Buka `https://NAMA-PROJECT.netlify.app` → **Masuk** pakai akun admin → menu **⚙️ Admin**.
 
-**b. Isi Secrets di GitHub** — **Settings → Secrets and variables → Actions → New repository secret**:
+Setiap kali kamu edit & commit di GitHub, Netlify otomatis update website (±1 menit).
 
-| Nama | Isi (contoh) |
-|---|---|
-| `FTP_SERVER` | `ftpupload.net` |
-| `FTP_USERNAME` | `if0_12345678` |
-| `FTP_PASSWORD` | password FTP / akun hosting |
-| `DB_HOST` | `sql123.infinityfree.com` |
-| `DB_NAME` | `if0_12345678_pasarbebas` |
-| `DB_USER` | `if0_12345678` |
-| `DB_PASS` | password database |
+> 💡 Akun admin dibuat sekali saat API pertama dipanggil. Kalau sudah terlanjur dibuat
+> dengan password lama, buka Netlify **Blobs → store `pasarbebas`**, hapus key `users`,
+> lalu buka web lagi — akun admin dibuat ulang dengan `ADMIN_PASSWORD` yang baru.
 
-**c. Deploy** — tab **Actions → Deploy ke Hosting → Run workflow** (atau cukup push/commit apa saja).
-Setelah hijau ✅, buka subdomain hosting kamu. Setiap edit + commit berikutnya otomatis ter-upload.
-
-> Folder upload default `/htdocs/` (InfinityFree). Untuk cPanel biasanya ganti `server-dir` di
-> `deploy.yml` menjadi `/public_html/`.
+## 🔌 Daftar API
+| Method | Endpoint | Akses |
+|---|---|---|
+| POST | `/api/register`, `/api/login` | publik |
+| GET | `/api/me` | login |
+| GET | `/api/products`, `/api/products/:id` | publik |
+| POST | `/api/products` | login |
+| DELETE | `/api/products/:id` | pemilik / admin |
+| GET, POST | `/api/orders` | login (`?all=1` khusus admin) |
+| PATCH | `/api/orders/:kode` | admin |
+| GET, PATCH, DELETE | `/api/users`, `/api/users/:username` | admin |
+| GET | `/api/stats` | admin |
 
 ---
-
-## 💻 Jalankan di laptop (XAMPP / Laragon)
-1. Copy folder ke `htdocs`, nyalakan Apache + MySQL.
-2. phpMyAdmin → buat database `pasarbebas` → Import `database.sql`.
-3. Buka `http://localhost/NAMA-FOLDER/`.
-
-## 🗄️ Tabel
-`categories` · `products` · `orders` · `order_items`
+Catatan: ini contoh untuk belajar. Pembayaran masih simulasi (belum ada payment gateway).

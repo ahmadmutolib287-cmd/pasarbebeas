@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin — PasarBebas</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><nav class="nav">
+  <a href="/" class="logo">Pasar<span>Bebas</span><small>ADMIN</small></a>
+  <div class="spacer"></div>
+  <span class="nav-btn" id="who"></span>
+  <a class="nav-btn" href="/">🏪 Lihat Toko</a>
+  <button class="nav-btn" onclick="Auth.logout(); location.href='/#/login'">Keluar</button>
+</nav></header>
+
+<main class="container" id="app"><div class="loading">Memeriksa akses...</div></main>
+<footer>PasarBebas — Dashboard Admin</footer>
+
+<script src="/common.js"></script>
+<script>
+// =========================================================
+//  Dashboard Admin — hanya untuk role "admin"
+// =========================================================
+const app = document.getElementById("app");
+let tab = "ringkasan";
+const TABS = { ringkasan: "📊 Ringkasan", pesanan: "📋 Pesanan", produk: "📦 Produk", pengguna: "👥 Pengguna" };
+
+async function start() {
+  if (!Auth.token) return denied("Silakan masuk dengan akun admin.");
+  try {
+    const { user } = await api("/me");
+    Auth.save(Auth.token, user);
+    if (user.role !== "admin") return denied("Halaman ini khusus admin. Akun kamu: pengguna.");
+    document.getElementById("who").textContent = "👑 " + user.name;
+    render();
+  } catch (e) { denied(e.message); }
+}
+function denied(msg) {
+  app.innerHTML = `<div class="panel narrow center"><div style="font-size:3.5rem">🔒</div><h2>Akses Ditolak</h2>
+    <p>${esc(msg)}</p><a class="btn-full" href="/#/login">Masuk sebagai Admin</a><a class="btn-full btn-ghost" href="/">Ke Toko</a></div>`;
+}
+
+async function render() {
+  app.innerHTML = `<div class="tabs">${Object.entries(TABS).map(([k, v]) =>
+      `<button class="tab ${tab === k ? "active" : ""}" onclick="tab='${k}';render()">${v}</button>`).join("")}</div>
+    <div id="content"><div class="loading">Memuat...</div></div>`;
+  const el = document.getElementById("content");
+  try { el.innerHTML = await ({ ringkasan, pesanan, produk, pengguna })[tab](); }
+  catch (e) { el.innerHTML = `<div class="panel wide center"><p>${esc(e.message)}</p></div>`; }
+}
+const statusBadge = (s) => `<span class="status ${s.split(" ")[0]}">${esc(s)}</span>`;
+
+// ---------- RINGKASAN ----------
+async function ringkasan() {
+  const s = await api("/stats");
+  return `<div class="stats">
+      <div class="stat"><div class="lbl">💰 Pendapatan (tanpa batal)</div><div class="num">${rupiah(s.revenue)}</div></div>
+      <div class="stat"><div class="lbl">📋 Total Pesanan</div><div class="num">${s.orders}</div></div>
+      <div class="stat"><div class="lbl">📦 Produk Aktif</div><div class="num">${s.products}</div></div>
+      <div class="stat"><div class="lbl">👥 Pengguna</div><div class="num">${s.users}</div></div>
+    </div>
+    <div class="stats">${Object.entries(s.byStatus).map(([k, v]) =>
+      `<div class="stat"><div class="lbl">${statusBadge(k)}</div><div class="num">${v}</div></div>`).join("")}</div>
+    <div class="panel wide"><h2>🕒 Pesanan Terbaru</h2>
+      ${s.latest.length ? orderTable(s.latest, false) : `<p class="meta">Belum ada pesanan.</p>`}</div>`;
+}
+
+// ---------- PESANAN ----------
+function orderTable(orders, editable) {
+  return `<div class="table-wrap"><table>
+    <tr><th>Kode</th><th>Tanggal</th><th>Pembeli</th><th>Barang</th><th>Pengiriman</th><th>Total</th><th>Status</th></tr>
+    ${orders.map((o) => `<tr>
+      <td><b>${esc(o.code)}</b></td><td>${tanggal(o.created)}</td>
+      <td>${esc(o.nama)}<div class="meta">@${esc(o.buyer)} · ${esc(o.hp)}</div><div class="meta">${esc(o.alamat)}</div></td>
+      <td>${o.items.map((i) => `${esc(i.emoji)} ${esc(i.name)} × ${i.qty}`).join("<br>")}</td>
+      <td>${esc(o.shipping)}<div class="meta">${esc(o.payment)}</div></td>
+      <td><b>${rupiah(o.total)}</b></td>
+      <td>${editable ? `<select class="inline-select" onchange="ubahStatus('${esc(o.code)}', this.value)">
+          ${STATUSES.map((s) => `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select>` : statusBadge(o.status)}</td>
+    </tr>`).join("")}</table></div>`;
+}
+async function pesanan() {
+  const { orders } = await api("/orders?all=1");
+  return `<div class="panel wide"><h2>📋 Semua Pesanan (${orders.length})</h2>
+    ${orders.length ? orderTable(orders, true) : `<p class="meta">Belum ada pesanan.</p>`}</div>`;
+}
+async function ubahStatus(code, status) {
+  try { await api("/orders/" + encodeURIComponent(code), { method: "PATCH", body: { status } }); toast("✅ Status " + code + " → " + status); }
+  catch (e) { toast(e.message, true); render(); }
+}
+
+// ---------- PRODUK ----------
+async function produk() {
+  const { products } = await api("/products");
+  return `<div class="panel wide"><h2>📦 Semua Produk (${products.length})</h2>
+    <div class="table-wrap"><table>
+      <tr><th>ID</th><th>Barang</th><th>Kategori</th><th>Kondisi</th><th>Harga</th><th>Penjual</th><th>Lokasi</th><th></th></tr>
+      ${products.map((p) => `<tr>
+        <td>${p.id}</td><td><a href="/#/produk/${p.id}" target="_blank">${esc(p.emoji)} ${esc(p.name)}</a></td>
+        <td>${esc(p.cat)}</td><td>${esc(p.cond)}</td><td>${rupiah(p.price)}</td>
+        <td>${esc(p.sellerName)}<div class="meta">@${esc(p.seller)}</div></td><td>${esc(p.loc)}</td>
+        <td style="text-align:right"><button class="btn-sm btn-danger" onclick="hapusProduk(${p.id})">Hapus</button></td>
+      </tr>`).join("")}</table></div></div>`;
+}
+async function hapusProduk(id) {
+  if (!confirm("Hapus produk #" + id + "?")) return;
+  try { await api("/products/" + id, { method: "DELETE" }); toast("🗑️ Produk dihapus"); render(); }
+  catch (e) { toast(e.message, true); }
+}
+
+// ---------- PENGGUNA ----------
+async function pengguna() {
+  const { users } = await api("/users");
+  const me = Auth.user.username;
+  return `<div class="panel wide"><h2>👥 Pengguna (${users.length})</h2>
+    <div class="table-wrap"><table>
+      <tr><th>Username</th><th>Nama</th><th>No. HP</th><th>Terdaftar</th><th>Role</th><th></th></tr>
+      ${users.map((u) => `<tr>
+        <td><b>@${esc(u.username)}</b>${u.username === me ? ` <span class="meta">(kamu)</span>` : ""}</td>
+        <td>${esc(u.name)}</td><td>${esc(u.phone || "-")}</td><td>${tanggal(u.created)}</td>
+        <td>${u.username === me ? `<span class="role admin">admin</span>` :
+          `<select class="inline-select" onchange="ubahRole('${esc(u.username)}', this.value)">
+            ${["pengguna", "admin"].map((r) => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select>`}</td>
+        <td style="text-align:right">${u.username === me ? "" : `<button class="btn-sm btn-danger" onclick="hapusUser('${esc(u.username)}')">Hapus</button>`}</td>
+      </tr>`).join("")}</table></div></div>`;
+}
+async function ubahRole(username, role) {
+  try { await api("/users/" + encodeURIComponent(username), { method: "PATCH", body: { role } }); toast("✅ @" + username + " sekarang " + role); }
+  catch (e) { toast(e.message, true); render(); }
+}
+async function hapusUser(username) {
+  if (!confirm("Hapus akun @" + username + "?")) return;
+  try { await api("/users/" + encodeURIComponent(username), { method: "DELETE" }); toast("🗑️ Akun dihapus"); render(); }
+  catch (e) { toast(e.message, true); }
+}
+
+start();
+</script>
+</body>
+</html>

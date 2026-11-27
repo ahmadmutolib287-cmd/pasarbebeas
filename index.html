@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PasarBebas — Jual Beli Apa Aja</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><nav class="nav" id="nav"></nav></header>
+<main class="container" id="app"><div class="loading">Memuat...</div></main>
+<footer>© <span id="yr"></span> PasarBebas — Contoh e-commerce (GitHub + Netlify)</footer>
+
+<script src="/common.js"></script>
+<script>
+// =========================================================
+//  Halaman toko (pengguna) — routing pakai #hash
+// =========================================================
+const app = document.getElementById("app");
+const state = { q: "", cat: "", cond: "", sort: "new" };
+document.getElementById("yr").textContent = new Date().getFullYear();
+
+// ---- Keranjang (disimpan di browser) ----
+const Cart = {
+  get items() { return local.get("pb_cart", {}); },
+  save(c) { local.set("pb_cart", c); renderNav(); },
+  add(id) { const c = this.items; c[id] = (c[id] || 0) + 1; this.save(c); },
+  change(id, d) { const c = this.items; c[id] = (c[id] || 0) + d; if (c[id] <= 0) delete c[id]; this.save(c); },
+  remove(id) { const c = this.items; delete c[id]; this.save(c); },
+  clear() { this.save({}); },
+  get count() { return Object.values(this.items).reduce((a, b) => a + b, 0); },
+};
+
+// ---- Navbar ----
+function renderNav() {
+  const u = Auth.user;
+  document.getElementById("nav").innerHTML = `
+    <a href="#/" class="logo">Pasar<span>Bebas</span></a>
+    <form class="search" onsubmit="event.preventDefault(); state.q=this.q.value.trim(); state.cat=''; location.hash='#/'; route()">
+      <input name="q" value="${esc(state.q)}" placeholder="Cari apa aja... HP, motor, baju, kucing">
+      <button>🔍</button>
+    </form>
+    <a class="nav-btn btn-sell" href="#/jual">+ Jual</a>
+    <a class="nav-btn" href="#/keranjang">🛒 <span class="badge">${Cart.count}</span></a>
+    ${u ? `
+      <a class="nav-btn" href="#/akun">👤 ${esc(u.name.split(" ")[0])}</a>
+      ${u.role === "admin" ? `<a class="nav-btn btn-admin" href="/admin.html">⚙️ Admin</a>` : ""}
+      <button class="nav-btn" onclick="logout()">Keluar</button>`
+    : `<a class="nav-btn" href="#/login">Masuk</a><a class="nav-btn btn-ghost" href="#/daftar">Daftar</a>`}`;
+}
+function logout() { Auth.logout(); renderNav(); toast("Kamu sudah keluar"); location.hash = "#/"; }
+function needLogin(next) {
+  if (Auth.user) return false;
+  local.set("pb_next", next); toast("Silakan masuk dulu"); location.hash = "#/login"; return true;
+}
+
+// ---- Router ----
+async function route() {
+  const [, page, id] = (location.hash || "#/").split("/");
+  window.scrollTo(0, 0); renderNav();
+  try {
+    if (page === "produk") return await viewDetail(id);
+    if (page === "jual") return viewJual();
+    if (page === "keranjang") return await viewCart();
+    if (page === "checkout") return await viewCheckout();
+    if (page === "sukses") return viewSukses(id);
+    if (page === "akun") return await viewAkun();
+    if (page === "login") return viewLogin();
+    if (page === "daftar") return viewDaftar();
+    return await viewHome();
+  } catch (e) {
+    app.innerHTML = `<div class="panel center"><h2>😕 Ups</h2><p>${esc(e.message)}</p><a class="btn-full" href="#/">Kembali</a></div>`;
+  }
+}
+window.addEventListener("hashchange", route);
+
+function productCard(p) {
+  return `<div class="card">
+    <a href="#/produk/${p.id}" class="thumb"><span class="tag ${p.cond}">${p.cond}</span>${esc(p.emoji)}</a>
+    <div class="info">
+      <a href="#/produk/${p.id}"><h3>${esc(p.name)}</h3></a>
+      <div class="price">${rupiah(p.price)}</div>
+      <div class="meta">📍 ${esc(p.loc)} · ${esc(p.cat)}</div>
+      <button class="add" onclick="Cart.add(${p.id}); toast('🛒 Masuk keranjang')">+ Keranjang</button>
+    </div></div>`;
+}
+
+// ================= HALAMAN UTAMA =================
+async function viewHome() {
+  app.innerHTML = `
+    <div class="hero-box"><div>
+      <h1>Jual Beli Apa Aja, Gampang!</h1>
+      <p>Barang baru atau bekas, dari elektronik sampai kebutuhan dapur. Pasang iklan gratis.</p>
+      <a class="cta" href="#/jual">Mulai Jualan Sekarang</a></div><div class="hero-emoji">🛍️</div></div>
+    <h2 class="section-title">Kategori</h2>
+    <div class="cats">
+      <button class="cat ${!state.cat ? "active" : ""}" onclick="state.cat='';viewHome()">🏪 Semua</button>
+      ${Object.entries(CATEGORIES).map(([c, i]) => `<button class="cat ${state.cat === c ? "active" : ""}" onclick="state.cat='${c}';viewHome()">${i} ${c}</button>`).join("")}
+    </div>
+    <div class="toolbar"><strong id="count">Memuat...</strong><div>
+      <select onchange="state.cond=this.value;viewHome()">
+        <option value="">Semua kondisi</option>
+        ${["Baru", "Bekas"].map((c) => `<option ${state.cond === c ? "selected" : ""}>${c}</option>`).join("")}
+      </select>
+      <select onchange="state.sort=this.value;viewHome()">
+        <option value="new">Terbaru</option>
+        <option value="low" ${state.sort === "low" ? "selected" : ""}>Harga terendah</option>
+        <option value="high" ${state.sort === "high" ? "selected" : ""}>Harga tertinggi</option>
+      </select></div></div>
+    <div class="grid" id="grid"><div class="loading">Memuat produk...</div></div>`;
+  const params = new URLSearchParams(Object.entries(state).filter(([, v]) => v));
+  const { products } = await api("/products?" + params);
+  document.getElementById("count").textContent = products.length + " produk" + (state.q ? ` untuk "${state.q}"` : "");
+  document.getElementById("grid").innerHTML = products.length ? products.map(productCard).join("")
+    : `<div class="empty">😕 Barang tidak ditemukan. Coba kata kunci lain.</div>`;
+}
+
+// ================= DETAIL =================
+async function viewDetail(id) {
+  app.innerHTML = `<div class="loading">Memuat...</div>`;
+  const { product: p } = await api("/products/" + Number(id));
+  const u = Auth.user, canDelete = u && (u.role === "admin" || u.username === p.seller);
+  app.innerHTML = `<div class="panel detail">
+    <div class="detail-img"><span class="tag ${p.cond}">${p.cond}</span>${esc(p.emoji)}</div>
+    <div class="detail-info">
+      <div class="meta">${esc(p.cat)}</div>
+      <h2>${esc(p.name)}</h2>
+      <div class="price big">${rupiah(p.price)}</div>
+      <p class="meta">📍 ${esc(p.loc)} · Diiklankan ${tanggal(p.created)}</p>
+      <p class="desc">${esc(p.desc || "Tidak ada deskripsi.").replace(/\n/g, "<br>")}</p>
+      <div class="seller">👤 <b>${esc(p.sellerName)}</b>
+        ${p.sellerPhone ? ` · <a href="${waLink(p.sellerPhone)}" target="_blank" rel="noopener">💬 Chat WhatsApp</a>` : ""}</div>
+      <button class="btn-full" onclick="Cart.add(${p.id}); toast('🛒 Masuk keranjang')">+ Masukkan Keranjang</button>
+      ${canDelete ? `<button class="btn-full btn-danger" onclick="hapusProduk(${p.id})">🗑️ Hapus Iklan</button>` : ""}
+      <a class="btn-full btn-ghost" href="#/">← Kembali</a>
+    </div></div>`;
+}
+async function hapusProduk(id) {
+  if (!confirm("Hapus iklan ini?")) return;
+  try { await api("/products/" + id, { method: "DELETE" }); Cart.remove(id); toast("🗑️ Iklan dihapus"); location.hash = "#/akun"; }
+  catch (e) { toast(e.message, true); }
+}
+
+// ================= JUAL =================
+function viewJual() {
+  if (needLogin("#/jual")) return;
+  const u = Auth.user;
+  app.innerHTML = `<div class="panel"><h2>📦 Jual Barang</h2>
+    <form class="form" id="fJual">
+      <label>Nama barang *</label><input name="name" required maxlength="120" placeholder="cth: Sepeda lipat bekas">
+      <div class="row">
+        <div><label>Harga (Rp) *</label><input name="price" type="number" min="1000" required placeholder="250000"></div>
+        <div><label>Kondisi</label><select name="cond"><option>Baru</option><option>Bekas</option></select></div>
+      </div>
+      <div class="row">
+        <div><label>Kategori</label><select name="cat">${Object.entries(CATEGORIES).map(([c, i]) => `<option value="${c}">${i} ${c}</option>`).join("")}</select></div>
+        <div><label>Lokasi *</label><input name="loc" required maxlength="80" placeholder="cth: Bandung"></div>
+      </div>
+      <label>Deskripsi</label><textarea name="desc" rows="3" maxlength="1000" placeholder="Kondisi, kelengkapan, alasan jual..."></textarea>
+      <div class="row">
+        <div><label>No. WhatsApp</label><input name="phone" type="tel" value="${esc(u.phone)}" placeholder="08xxxxxxxxxx"></div>
+        <div><label>Emoji gambar</label><input name="emoji" maxlength="8" placeholder="cth: 🚲 (opsional)"></div>
+      </div>
+      <button class="btn-full" type="submit">Pasang Iklan</button>
+    </form></div>`;
+  document.getElementById("fJual").onsubmit = (e) => {
+    e.preventDefault();
+    withBusy(e.target, async () => {
+      const { product } = await api("/products", { method: "POST", body: Object.fromEntries(new FormData(e.target)) });
+      toast("✅ Iklan berhasil dipasang!"); location.hash = "#/produk/" + product.id;
+    });
+  };
+}
+
+// ================= KERANJANG =================
+async function cartDetail() {
+  const items = Cart.items, ids = Object.keys(items);
+  if (!ids.length) return { list: [], subtotal: 0 };
+  const { products } = await api("/products");
+  const list = products.filter((p) => items[p.id]).map((p) => ({ p, qty: items[p.id], sum: p.price * items[p.id] }));
+  // buang barang yang sudah dihapus penjual
+  const valid = Object.fromEntries(list.map((i) => [i.p.id, i.qty]));
+  if (Object.keys(valid).length !== ids.length) Cart.save(valid);
+  return { list, subtotal: list.reduce((s, i) => s + i.sum, 0) };
+}
+async function viewCart() {
+  app.innerHTML = `<div class="loading">Memuat keranjang...</div>`;
+  const { list, subtotal } = await cartDetail();
+  app.innerHTML = `<div class="panel"><h2>🛒 Keranjang Belanja</h2>
+    ${!list.length ? `<p class="empty">Keranjang masih kosong 🛍️</p><a class="btn-full" href="#/">Mulai Belanja</a>` : `
+      ${list.map(({ p, qty, sum }) => `<div class="ci">
+        <div class="ci-emoji">${esc(p.emoji)}</div>
+        <div class="ci-info"><a href="#/produk/${p.id}"><strong>${esc(p.name)}</strong></a>
+          <div class="price" style="font-size:.95rem">${rupiah(p.price)}</div>
+          <div class="qty"><button onclick="Cart.change(${p.id},-1);viewCart()">−</button><b>${qty}</b>
+            <button onclick="Cart.change(${p.id},1);viewCart()">+</button>
+            <button class="remove" onclick="Cart.remove(${p.id});viewCart()">Hapus</button></div></div>
+        <strong>${rupiah(sum)}</strong></div>`).join("")}
+      <div class="total"><span>Subtotal</span><span>${rupiah(subtotal)}</span></div>
+      <a class="btn-full" href="#/checkout">Lanjut Checkout</a>
+      <a class="btn-full btn-ghost" href="#/">Belanja Lagi</a>`}</div>`;
+}
+
+// ================= CHECKOUT =================
+async function viewCheckout() {
+  if (needLogin("#/checkout")) return;
+  app.innerHTML = `<div class="loading">Memuat...</div>`;
+  const { list, subtotal } = await cartDetail();
+  if (!list.length) { location.hash = "#/keranjang"; return; }
+  const u = Auth.user, count = list.reduce((s, i) => s + i.qty, 0);
+  app.innerHTML = `<div class="panel"><h2>💳 Checkout</h2>
+    <form class="form" id="fCo">
+      <label>Nama penerima *</label><input name="nama" required value="${esc(u.name)}">
+      <label>No. HP *</label><input name="hp" type="tel" required value="${esc(u.phone)}" placeholder="08xxxxxxxxxx">
+      <label>Alamat lengkap *</label><textarea name="alamat" rows="3" required></textarea>
+      <div class="row">
+        <div><label>Pengiriman</label><select name="ship" id="ship">
+          ${Object.entries(SHIPPING).map(([k, s]) => `<option value="${k}">${s[0]} — ${s[1] ? rupiah(s[1]) : "Gratis"}</option>`).join("")}</select></div>
+        <div><label>Pembayaran</label><select name="bayar">${PAYMENTS.map((p) => `<option>${p}</option>`).join("")}</select></div>
+      </div>
+      <div class="sub"><span>Subtotal (${count} barang)</span><span>${rupiah(subtotal)}</span></div>
+      <div class="sub"><span>Ongkir</span><span id="ongkir"></span></div>
+      <div class="total"><span>Total bayar</span><span id="grand"></span></div>
+      <button class="btn-full" type="submit">Bayar Sekarang</button>
+    </form></div>`;
+  const ship = document.getElementById("ship");
+  const hitung = () => { const o = SHIPPING[ship.value][1];
+    document.getElementById("ongkir").textContent = o ? rupiah(o) : "Gratis";
+    document.getElementById("grand").textContent = rupiah(subtotal + o); };
+  ship.onchange = hitung; hitung();
+  document.getElementById("fCo").onsubmit = (e) => {
+    e.preventDefault();
+    withBusy(e.target, async () => {
+      const body = Object.fromEntries(new FormData(e.target));
+      body.items = Object.entries(Cart.items).map(([id, qty]) => ({ id: Number(id), qty }));
+      const { order } = await api("/orders", { method: "POST", body });
+      local.set("pb_last_order", order); Cart.clear(); location.hash = "#/sukses/" + order.code;
+    });
+  };
+}
+
+function orderBox(o) {
+  return `<div class="order">
+    <div class="order-head"><div><b>${esc(o.code)}</b> <span class="meta">· ${tanggal(o.created)}</span></div>
+      <span class="status ${o.status.split(" ")[0]}">${esc(o.status)}</span></div>
+    ${o.items.map((i) => `<div class="order-line"><span>${esc(i.emoji)} ${esc(i.name)} × ${i.qty}</span><span>${rupiah(i.price * i.qty)}</span></div>`).join("")}
+    <div class="order-line meta"><span>Ongkir (${esc(o.shipping)}) · ${esc(o.payment)}</span><span>${rupiah(o.ongkir)}</span></div>
+    <div class="order-line"><b>Total</b><b>${rupiah(o.total)}</b></div></div>`;
+}
+function viewSukses(code) {
+  const o = local.get("pb_last_order", null);
+  if (!o || o.code !== code) { location.hash = "#/akun"; return; }
+  app.innerHTML = `<div class="panel center"><div style="font-size:4rem">🎉</div><h2>Pesanan Berhasil!</h2>
+    <p>Pesanan kamu sudah dicatat. Admin akan memproses setelah pembayaran.</p>
+    <div style="text-align:left">${orderBox(o)}</div>
+    <p class="meta" style="margin-top:12px">Dikirim ke ${esc(o.nama)} — ${esc(o.alamat)}</p>
+    <a class="btn-full" href="#/akun">Lihat Pesanan Saya</a><a class="btn-full btn-ghost" href="#/">Belanja Lagi</a></div>`;
+}
+
+// ================= AKUN SAYA =================
+async function viewAkun() {
+  if (needLogin("#/akun")) return;
+  const u = Auth.user;
+  app.innerHTML = `<div class="loading">Memuat...</div>`;
+  const [{ orders }, { products }] = await Promise.all([api("/orders"), api("/products?seller=" + encodeURIComponent(u.username))]);
+  app.innerHTML = `<div class="panel">
+    <h2>👤 ${esc(u.name)} <span class="role ${u.role}">${u.role}</span></h2>
+    <p class="meta">@${esc(u.username)}${u.phone ? " · " + esc(u.phone) : ""}</p>
+    ${u.role === "admin" ? `<a class="btn-full btn-admin" href="/admin.html" style="background:var(--dark)">⚙️ Buka Dashboard Admin</a>` : ""}
+    <h3 style="margin-top:26px">📋 Pesanan Saya (${orders.length})</h3>
+    ${orders.length ? orders.map(orderBox).join("") : `<p class="meta" style="margin-top:10px">Belum ada pesanan.</p>`}
+    <h3 style="margin-top:26px">📦 Iklan Saya (${products.length})</h3>
+    ${products.length ? `<div class="table-wrap"><table><tr><th>Barang</th><th>Harga</th><th></th></tr>
+      ${products.map((p) => `<tr><td><a href="#/produk/${p.id}">${esc(p.emoji)} ${esc(p.name)}</a></td><td>${rupiah(p.price)}</td>
+        <td style="text-align:right"><button class="btn-sm btn-danger" onclick="hapusProduk(${p.id})">Hapus</button></td></tr>`).join("")}
+      </table></div>` : `<p class="meta" style="margin-top:10px">Belum ada iklan. <a href="#/jual" style="color:var(--primary)">Pasang sekarang</a></p>`}
+  </div>`;
+}
+
+// ================= LOGIN & DAFTAR =================
+function afterLogin(data) {
+  Auth.save(data.token, data.user); toast("👋 Halo, " + data.user.name + "!");
+  const next = local.get("pb_next", null); local.del("pb_next");
+  location.hash = next || (data.user.role === "admin" ? "#/akun" : "#/");
+}
+function viewLogin() {
+  if (Auth.user) { location.hash = "#/akun"; return; }
+  app.innerHTML = `<div class="panel narrow"><h2>🔐 Masuk</h2>
+    <form class="form" id="fLogin">
+      <label>Username</label><input name="username" required autocomplete="username">
+      <label>Password</label><input name="password" type="password" required autocomplete="current-password">
+      <button class="btn-full" type="submit">Masuk</button>
+    </form>
+    <p class="hint">Belum punya akun? <a href="#/daftar">Daftar di sini</a></p>
+    <div class="demo"><b>Akun demo:</b><br>👑 Admin — <code>admin</code> / <code>admin123</code><br>🙋 Pengguna — <code>budi</code> / <code>budi123</code></div></div>`;
+  document.getElementById("fLogin").onsubmit = (e) => {
+    e.preventDefault();
+    withBusy(e.target, async () => afterLogin(await api("/login", { method: "POST", body: Object.fromEntries(new FormData(e.target)) })));
+  };
+}
+function viewDaftar() {
+  if (Auth.user) { location.hash = "#/akun"; return; }
+  app.innerHTML = `<div class="panel narrow"><h2>📝 Daftar Akun</h2>
+    <form class="form" id="fReg">
+      <label>Nama lengkap *</label><input name="name" required maxlength="60">
+      <label>Username *</label><input name="username" required pattern="[a-z0-9_]{3,30}" title="3-30 karakter: huruf kecil, angka, _" autocomplete="username">
+      <label>No. WhatsApp</label><input name="phone" type="tel" placeholder="08xxxxxxxxxx">
+      <label>Password *</label><input name="password" type="password" minlength="6" required autocomplete="new-password">
+      <button class="btn-full" type="submit">Daftar</button>
+    </form>
+    <p class="hint">Sudah punya akun? <a href="#/login">Masuk</a></p></div>`;
+  document.getElementById("fReg").onsubmit = (e) => {
+    e.preventDefault();
+    withBusy(e.target, async () => afterLogin(await api("/register", { method: "POST", body: Object.fromEntries(new FormData(e.target)) })));
+  };
+}
+
+// ---- Mulai ----
+route();
+if (Auth.token) api("/me").then((d) => { Auth.save(Auth.token, d.user); renderNav(); }).catch(() => renderNav());
+</script>
+</body>
+</html>

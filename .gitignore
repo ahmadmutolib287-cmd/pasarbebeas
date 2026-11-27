@@ -1,7 +1,4 @@
-# Setting database lokal/hosting — jangan di-commit
-config.local.php
-
-# File sistem
+node_modules/
+.netlify/
 .DS_Store
 Thumbs.db
-.vscode/
