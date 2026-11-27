@@ -1,0 +1,7 @@
+# Setting database lokal/hosting — jangan di-commit
+config.local.php
+
+# File sistem
+.DS_Store
+Thumbs.db
+.vscode/
